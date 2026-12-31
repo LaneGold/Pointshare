@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PointShare — Loyalty Points Wallet</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PointShare" />
+  <link rel="manifest" href='data:application/manifest+json,{"name":"PointShare","short_name":"PointShare","start_url":".","display":"standalone","background_color":"#0f172a","theme_color":"#0f172a"}' />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #162033;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --danger: #f87171;
+      --border: rgba(148, 163, 184, 0.18);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button, input, select {
+      font: inherit; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--panel-2); color: var(--text); padding: 10px 12px;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #06131e; border: none; }
+    button.success { background: var(--accent-2); color: #052e16; border: none; }
+    button.ghost { background: transparent; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 16px;
+    }
+    .prog-name { font-weight: 700; font-size: 1rem; }
+    .prog-bal { font-size: 1.4rem; font-weight: 800; margin: 8px 0 4px; color: var(--accent); }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 18px; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .tx { padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
+    .msg { font-size: 0.9rem; padding: 10px 12px; border-radius: 10px; display: none; }
+    .msg.err { display: block; background: rgba(248,113,113,0.15); color: #fecaca; border: 1px solid rgba(248,113,113,0.4); }
+    .msg.ok { display: block; background: rgba(34,197,94,0.15); color: #bbf7d0; border: 1px solid rgba(34,197,94,0.4); }
+    .auth-box { max-width: 420px; margin: 48px auto; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- AUTH SCREEN -->
+    <div id="authView" class="card auth-box stack">
+      <div>
+        <h1 style="font-size:1.4rem;">PointShare Cloud</h1>
+        <div class="sub">Sign in or create an account to sync loyalty points.</div>
+      </div>
+      <div class="row">
+        <button id="tabSignIn" class="primary" type="button" style="flex:1">Sign In</button>
+        <button id="tabSignUp" class="ghost" type="button" style="flex:1">Sign Up</button>
+      </div>
+      <form id="authForm" class="stack">
+        <div id="signUpFields" class="stack hidden">
+          <input id="usernameInput" placeholder="Username (e.g. alice)" autocomplete="username" />
+          <input id="displayNameInput" placeholder="Display Name (e.g. Alice)" />
+        </div>
+        <input id="emailInput" type="email" required placeholder="Email" autocomplete="email" />
+        <input id="passwordInput" type="password" required placeholder="Password (6+ chars)" autocomplete="current-password" />
+        <button id="authSubmit" class="primary" type="submit">Sign In</button>
+      </form>
+      <div id="authMsg" class="msg"></div>
+    </div>
+
+    <!-- APP SCREEN -->
+    <div id="appView" class="hidden">
+      <header>
+        <div>
+          <h1>PointShare</h1>
+          <div id="userBadge" class="sub">Signed in</div>
+        </div>
+        <div class="row">
+          <button id="installBtn" class="ghost hidden" type="button">Install App</button>
+          <button id="refreshBtn" class="ghost" type="button">Refresh</button>
+          <button id="signOutBtn" class="ghost" type="button">Sign Out</button>
+        </div>
+      </header>
+
+      <div id="appMsg" class="msg" style="margin-top:14px;"></div>
+
+      <div class="two-col">
+        <form id="sendForm" class="card stack">
+          <div class="prog-name">Send Points</div>
+          <input id="recipientInput" required placeholder="Recipient @username (e.g. bob)" />
+          <select id="programSelect"></select>
+          <input id="amountInput" type="number" min="1" step="any" required placeholder="Amount" />
+          <input id="noteInput" placeholder="Note (optional)" />
+          <button class="success" type="submit">Transfer Points</button>
+        </form>
+
+        <form id="addBalForm" class="card stack">
+          <div class="prog-name">Add / Top Up Program Balance</div>
+          <select id="topupSelect"></select>
+          <input id="topupAmount" type="number" min="0" step="any" required placeholder="New balance amount" />
+          <button class="primary" type="submit">Save Balance</button>
+        </form>
+      </div>
+
+      <div id="balancesGrid" class="grid"></div>
+
+      <div class="card" style="margin-top:18px;">
+        <div class="prog-name" style="margin-bottom:10px;">Recent Activity</div>
+        <div id="txList" class="stack"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://xgbsivijokkpdjtzyuvu.supabase.co";
+    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhnYnNpdmlqb2trcGRqdHp5dXZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3Mzg4ODMsImV4cCI6MjExNDMxNDg4M30.KYLofbm_1pGzYbqBhB-XVuG7ExU2uQfXeM-K7VuvnxM";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const STARTER_PROGRAMS = [
+      { id: "aeroplan", name: "Aeroplan", unit: "pts" },
+      { id: "pc_optimum", name: "PC Optimum", unit: "pts" },
+      { id: "scene_plus", name: "Scene+", unit: "pts" },
+      { id: "starbucks", name: "Starbucks Stars", unit: "Stars" },
+      { id: "tims", name: "Tims Rewards", unit: "pts" },
+      { id: "mcdonalds", name: "MyMcDonald's Rewards", unit: "pts" },
+      { id: "subway", name: "Subway MVP Rewards", unit: "pts" },
+      { id: "bk", name: "BK Royal Perks", unit: "crowns" },
+      { id: "wendys", name: "Wendy's Rewards", unit: "pts" },
+      { id: "chipotle", name: "Chipotle Rewards", unit: "pts" },
+      { id: "dominos", name: "Domino's Rewards", unit: "pts" },
+      { id: "sephora", name: "Sephora Beauty Insider", unit: "pts" }
+    ];
+
+    let authMode = "signin";
+    let currentUser = null;
+    let currentBalances = [];
+    let deferredPrompt = null;
+
+    const el = (id) => document.getElementById(id);
+
+    function showMsg(targetId, text, isErr = false) {
+      const node = el(targetId);
+      node.textContent = text;
+      node.className = `msg ${isErr ? "err" : "ok"}`;
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      el("signUpFields").classList.toggle("hidden", mode !== "signup");
+      el("authSubmit").textContent = mode === "signup" ? "Create Account" : "Sign In";
+      el("tabSignIn").className = mode === "signin" ? "primary" : "ghost";
+      el("tabSignUp").className = mode === "signup" ? "primary" : "ghost";
+      el("authMsg").className = "msg";
+    }
+
+    function populateProgramSelects() {
+      const opts = STARTER_PROGRAMS.map(p => `<option value="${p.id}">${p.name}</option>`).join("");
+      el("programSelect").innerHTML = opts;
+      el("topupSelect").innerHTML = opts;
+    }
+
+    async function ensureStarterRows(userId) {
+      const rows = STARTER_PROGRAMS.map(p => ({
+        user_id: userId,
+        program_id: p.id,
+        program_name: p.name,
+        unit_name: p.unit,
+        amount: 0
+      }));
+      await sb.from("balances").upsert(rows, { onConflict: "user_id,program_id", ignoreDuplicates: true });
+    }
+
+    async function loadDashboard() {
+      const { data: { user } } = await sb.auth.getUser();
+      if (!user) {
+        el("appView").classList.add("hidden");
+        el("authView").classList.remove("hidden");
+        return;
+      }
+      currentUser = user;
+      el("authView").classList.add("hidden");
+      el("appView").classList.remove("hidden");
+
+      const { data: profile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+      if (!profile) {
+        const metaUser = (user.user_metadata?.username || user.email.split("@")[0]).toLowerCase().replace(/[^a-z0-9_]/g, "");
+        await sb.from("profiles").upsert({
+          id: user.id,
+          username: `${metaUser}_${user.id.slice(0, 4)}`,
+          display_name: user.user_metadata?.display_name || metaUser
+        });
+      }
+      const { data: freshProfile } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+      el("userBadge").textContent = `@${freshProfile?.username || "member"} · ${user.email}`;
+
+      await ensureStarterRows(user.id);
+
+      const [{ data: balances }, { data: txs }] = await Promise.all([
+        sb.from("balances").select("*").eq("user_id", user.id).order("program_name"),
+        sb.from("transactions")
+          .select("*")
+          .or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`)
+          .order("created_at", { ascending: false })
+          .limit(30)
+      ]);
+
+      currentBalances = balances || [];
+      el("balancesGrid").innerHTML = currentBalances.map(b => `
+        <div class="card">
+          <div class="prog-name">${b.program_name}</div>
+          <div class="prog-bal">${Number(b.amount).toLocaleString()} <span class="muted">${b.unit_name || "pts"}</span></div>
+          <div class="muted">Program ID: ${b.program_id}</div>
+        </div>
+      `).join("");
+
+      el("txList").innerHTML = (txs && txs.length)
+        ? txs.map(t => {
+            const dir = t.sender_id === user.id ? "Sent" : "Received";
+            return `<div class="tx"><strong>${dir}</strong> ${Number(t.amount).toLocaleString()} ${t.program_name}${t.note ? ` — ${t.note}` : ""} <span class="muted">(${new Date(t.created_at).toLocaleString()})</span></div>`;
+          }).join("")
+        : `<div class="muted">No transfers yet.</div>`;
+    }
+
+    el("tabSignIn").onclick = () => setAuthMode("signin");
+    el("tabSignUp").onclick = () => setAuthMode("signup");
+
+    el("authForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = el("emailInput").value.trim();
+      const password = el("passwordInput").value;
+      try {
+        if (authMode === "signup") {
+          const username = el("usernameInput").value.trim().toLowerCase().replace(/^@/, "");
+          const displayName = el("displayNameInput").value.trim() || username;
+          if (!username) throw new Error("Please enter a username.");
+          const { data, error } = await sb.auth.signUp({
+            email,
+            password,
+            options: { data: { username, display_name: displayName } }
+          });
+          if (error) throw error;
+          if (data.user && data.session) {
+            await sb.from("profiles").insert({ id: data.user.id, username, display_name: displayName });
+            await ensureStarterRows(data.user.id);
+            showMsg("authMsg", "Account created! Loading wallet...");
+            await loadDashboard();
+          } else {
+            showMsg("authMsg", "Check your email to confirm your account, then sign in.");
+          }
+        } else {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          await loadDashboard();
+        }
+      } catch (err) {
+        showMsg("authMsg", err.message || "Authentication failed.", true);
+      }
+    });
+
+    el("sendForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const recipient = el("recipientInput").value.trim().toLowerCase().replace(/^@/, "");
+      const programId = el("programSelect").value;
+      const program = STARTER_PROGRAMS.find(p => p.id === programId);
+      const amount = Number(el("amountInput").value);
+      const note = el("noteInput").value.trim();
+      try {
+        const { error } = await sb.rpc("transfer_points", {
+          p_recipient_username: recipient,
+          p_program_id: program.id,
+          p_program_name: program.name,
+          p_amount: amount,
+          p_note: note
+        });
+        if (error) throw error;
+        el("sendForm").reset();
+        showMsg("appMsg", `Sent ${amount} ${program.name} points to @${recipient}.`);
+        await loadDashboard();
+      } catch (err) {
+        showMsg("appMsg", err.message || "Transfer failed.", true);
+      }
+    });
+
+    el("addBalForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+      const programId = el("topupSelect").value;
+      const program = STARTER_PROGRAMS.find(p => p.id === programId);
+      const amount = Number(el("topupAmount").value);
+      try {
+        const { error } = await sb.from("balances").upsert({
+          user_id: currentUser.id,
+          program_id: program.id,
+          program_name: program.name,
+          unit_name: program.unit,
+          amount
+        }, { onConflict: "user_id,program_id" });
+        if (error) throw error;
+        el("topupAmount").value = "";
+        showMsg("appMsg", `Updated ${program.name} balance to ${amount}.`);
+        await loadDashboard();
+      } catch (err) {
+        showMsg("appMsg", err.message || "Could not update balance.", true);
+      }
+    });
+
+    el("refreshBtn").onclick = loadDashboard;
+    el("signOutBtn").onclick = async () => { await sb.auth.signOut(); await loadDashboard(); };
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      el("installBtn").classList.remove("hidden");
+    });
+    el("installBtn").onclick = async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt = null;
+      el("installBtn").classList.add("hidden");
+    };
+
+    populateProgramSelects();
+    sb.auth.onAuthStateChange(() => { loadDashboard(); });
+    loadDashboard();
+  </script>
+</body>
+</html>
